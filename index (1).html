@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111216">
+<title>Karty bez cenzury — Online</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{color-scheme:dark;--bg:#111216;--panel:#1b1d24;--text:#f6f5f2;--muted:#a5a8b2;--line:#343743;--lime:#c8f36a}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 85% -10%,#3b315b 0,transparent 42%),var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif;min-height:100vh}
+main{width:min(760px,100%);margin:auto;padding:20px 16px 42px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.brand{font-weight:950;letter-spacing:-.7px}.brand span{color:var(--lime)}
+.version,.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:6px 10px}
+h1{font-size:clamp(34px,9vw,54px);line-height:.98;letter-spacing:-2px;margin:18px 0}
+h2{font-size:21px;margin:0}p,.muted{color:var(--muted)}.muted{font-size:13px}
+.panel{background:rgba(27,29,36,.96);border:1px solid var(--line);border-radius:20px;padding:18px;margin:14px 0}
+.stack{display:grid;gap:12px}
+label{display:grid;gap:6px;color:var(--muted);font-size:13px}
+input,select{width:100%;border:1px solid #444854;background:#111319;color:var(--text);border-radius:12px;padding:14px;font:inherit}
+button{border:0;border-radius:12px;padding:13px 16px;font:700 15px system-ui;cursor:pointer;background:var(--lime);color:#171a10;min-height:46px}
+button.secondary{background:#343743;color:var(--text)}button.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
+.full{width:100%}.hidden{display:none!important}
+.players{display:flex;gap:7px;flex-wrap:wrap}.player{border:1px solid var(--line);background:#292c36;padding:7px 10px;border-radius:99px;font-size:12px}.player.me{border-color:var(--lime);color:var(--lime)}
+.blackcard{background:#08090c;border:1px solid #454956;border-radius:18px;padding:22px;min-height:164px;display:flex;flex-direction:column;justify-content:space-between;font-size:clamp(22px,5vw,29px);font-weight:850;line-height:1.16}
+.blackcard small{font-size:10px;letter-spacing:1.3px;color:#969aa6}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+.whitecard{background:#f4f2e9;color:#17181b;text-align:left;border-radius:14px;padding:15px;min-height:100px;font-size:16px;line-height:1.25;font-weight:750}
+.status{background:#282b35;border-radius:12px;padding:12px;color:#d9dbe2;font-size:14px}.good,.winner{color:var(--lime)}
+.scoreline{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line)}
+.foot{text-align:center;color:#777b86;font-size:11px;margin-top:28px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#f4f2e9;color:#17181b;padding:12px 16px;border-radius:12px;z-index:5;max-width:90vw;font-weight:650;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand">KARTY <span>BEZ CENZURY</span></div><div class="version">ONLINE · v1.0</div></header>
+<section id="home">
+<div class="tag">● Párty hra pro vaše lidi</div>
+<h1>Řekni to.<br>Vyber kartu.<br>Rozhodni.</h1>
+<p>Vytvoř místnost, pošli kód kamarádům a zjistěte, kdo má nejvtipnější odpovědi.</p>
+<div class="panel stack">
+<label>Přezdívka<input id="nickname" maxlength="18" placeholder="Jak ti máme říkat?"></label>
+<button class="full" id="createBtn">Vytvořit místnost</button>
+<div class="muted" style="text-align:center">NEBO SE PŘIPOJ</div>
+<label>Kód místnosti<input id="joinCode" maxlength="6" placeholder="NAPŘ. A3F9K2"></label>
+<button class="secondary full" id="joinBtn">Připojit se</button>
+</div>
+<div class="muted">Každý hráč hraje na vlastním telefonu. Doporučeno 3–8 hráčů.</div>
+</section>
+<section id="lobby" class="hidden">
+<div class="row"><div><div class="muted">KÓD MÍSTNOSTI</div><h1 id="roomCodeTitle">------</h1></div><button class="secondary" id="copyCode">Kopírovat</button></div>
+<div class="panel stack">
+<div class="row"><h2>Hráči</h2><span class="tag" id="playerCount"></span></div>
+<div class="players" id="lobbyPlayers"></div><div id="lobbyStatus" class="status"></div>
+<label id="hostSettings">Počet kol<select id="roundLimit"><option value="5">5 kol</option><option value="8" selected>8 kol</option><option value="10">10 kol</option><option value="15">15 kol</option></select></label>
+<button class="full hidden" id="startBtn">Spustit hru</button>
+</div><button class="ghost full" id="leaveLobby">Opustit místnost</button>
+</section>
+<section id="game" class="hidden">
+<div class="row"><div><div class="muted">MÍSTNOST <b id="gameCode"></b></div><h2 id="roundTitle"></h2></div><span class="tag" id="phaseTag"></span></div>
+<div class="panel stack"><div class="row"><div class="muted">HRÁČI A BODY</div><span class="muted" id="judgeName"></span></div><div id="gamePlayers" class="players"></div></div>
+<div class="panel stack"><div class="muted">ČERNÁ KARTA</div><div class="blackcard"><div id="promptText"></div><small>DOPLŇ NEBO VYBER NEJLEPŠÍ ODPOVĚĎ</small></div></div>
+<div id="actionPanel" class="panel stack"><h2 id="actionTitle"></h2><div class="muted" id="actionHelp"></div><div class="cards" id="handCards"></div></div>
+<div id="resultPanel" class="panel stack hidden"><h2>Výsledek kola</h2><div id="winnerResult"></div><button id="nextBtn" class="full hidden">Další kolo</button></div>
+<div id="finishedPanel" class="panel stack hidden"><div class="tag">HRA UKONČENA</div><h2>Finální pořadí</h2><div id="finalScores"></div><button id="playAgain" class="secondary full">Zpět na úvod</button></div>
+<button class="ghost full" id="leaveGame">Opustit místnost</button>
+</section>
+<div class="foot">Originální startovní balíček · Hrajte s respektem k ostatním.</div>
+</main>
+<div id="toast" class="toast hidden"></div>
+<script>
+const URL='https://tfafdmkjbxotryvtjbsf.supabase.co';
+const KEY='sb_publishable_vdnLwIjoVVEVh4UCYeVETw_1kLVKvyL';
+const db=window.supabase.createClient(URL,KEY);
+const $=id=>document.getElementById(id);
+const blacks=[
+'Můj tajný talent je ______.','Nikdo mě nevaroval, že dospělost znamená ______.','Co by rozhodně nemělo být součástí školního rozvrhu?','Nejhorší věc, kterou můžeš říct při rodinné večeři, je ______.','Kdyby měl můj život vlastní soundtrack, hrálo by ______.','Věda stále nedokáže vysvětlit ______.','Můj plán na záchranu lidstva zahrnuje ______.','Co se skrývá v poslední zásuvce?','Nový olympijský sport: ______.','Pravý důvod, proč mimozemšťané nenavštěvují Zemi: ______.','Nejhorší možný název restaurace je ______.','Na pracovním pohovoru jsem vytáhl ______.','Co by mělo být zakázáno už od pondělí?','Tajemství úspěchu? Jednoduše ______.','Moje autobiografie se bude jmenovat ______.','Co se stane, když zmáčkneš červené tlačítko?','Nejdivnější věc, kterou můžeš najít v lednici, je ______.','Naše školní hymna by měla být o ______.','Co přinesu na konec světa?','Ideální dárek pro člověka, kterého nemáš rád, je ______.','Kdyby zvířata platila nájem, ______.','Nová státní vlajka bude zobrazovat ______.','Co je skutečným důvodem pondělní únavy?','V místnosti nastalo ticho, protože někdo řekl ______.','Nejhorší superschopnost na světě je ______.','Moje poslední mozková buňka právě ______.','Co by rozhodně nemělo být v učebnici dějepisu?','Vesmír je nekonečný, stejně jako ______.','Nejlepší způsob, jak pokazit první dojem, je ______.','Tahle párty potřebuje víc ______.'
+];
+const whites=['podezřele sebevědomý holub','návod k použití, který nikdo nečetl','tři týdny stará pizza','dramatická pauza','tajný klub účetních','Wi-Fi, která funguje jen v úterý','velmi nelegální brambora','robot s krizí identity','pět kilo konfety','špatně načasovaný kompliment','šéf, který neumí otevřít PDF','kultovní ponožka','nečekaný boss fight','sousedův podezřelý gril','absolutní nedostatek plánu','mimořádně hlasitý šepot','diplom z univerzity Google','emoční podpora v podobě bagety','prázdná lednice a velké sny','křeček s podnikatelským plánem','podepsaná omluvenka od dinosaura','nekonečný loading screen','konspirační teorie o rohlících','příliš upřímný chatbot','taneček za tři body','krize způsobená jedním e-mailem','království z kartonu','kouzelná propiska','zbytečně dramatické odhalení','člověk, který tleská po přistání','ztracený návod na život','pět minut slávy a tři roky studu','tajná schůzka s automatem na kávu','profesionální výmluva','velmi podezřelý dort','nečekaný rodinný chat','papoušek s právnickým vzděláním','předražený rohlík','špatný konec dobrého vtipu','kancelářská židle na útěku','mistrovství světa v odkládání','překvapivě schopná konvice','zbytečně hlasitý zip','záhadná krabice od bot','krize identity v pondělí ráno','tajný život školníka','prázdná baterie v nejhorší chvíli','nevyžádaný motivační proslov','sýr s velkými ambicemi','vyděšený účetní','mimořádně sebevědomé nic','výtah plný balónků','diplomatický incident s kachnou','záložní plán bez plánu','podezřele levný teleport','ztracený důkazní materiál','příliš dlouhé hlasové zprávy','legendární ponožková válka','můj poslední nerv','král všech výmluv','internetový expert na všechno','přátelský duch v nájmu','nefunkční časostroj','tajná přísada: chaos','přehnaně dramatický odchod','velmi osobní automatická odpověď','důležitá porada o ničem','člověk, co říká „technicky vzato“','čtyři kilogramy sebevědomí','podezřelý zvuk z kuchyně','přísně tajný recept na čaj','ztracený smysl pro realitu','kancelářský ninja','špatně vybraný GIF','krizový štáb z plyšáků','legendární poslední kousek pizzy','příliš ambiciózní toustovač','právě probíhající katastrofa','člověk, který zná nazpaměť podmínky','nekonečná fronta na nic','slavnostní předání brambory','tichý souboj pohledů','překvapivě drahá guma','můj imaginární právník','tajný fanclub vysavačů','velmi špatný nápad','křeček v manažerské pozici','poslední kousek zdravého rozumu','pětihodinové vysvětlování vtipu','důkaz, že pondělí je spiknutí','nepovedený kouzelnický trik','mimořádně dramatická snídaně','podezřele klidný chaos','náhodný člověk s megafonem','dopis od budoucího já'];
+let session=null,code=null,state=null,poll=null,hand=[];
+function toast(t){$('toast').textContent=t;$('toast').classList.remove('hidden');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.add('hidden'),2800)}
+function show(v){['home','lobby','game'].forEach(x=>$(x).classList.toggle('hidden',x!==v))}
+function shuffle(a){let b=[...a];for(let i=b.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]]}return b}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function auth(){let {data:{session:s}}=await db.auth.getSession();if(!s){let r=await db.auth.signInAnonymously();if(r.error)throw r.error;s=r.data.session}session=s}
+async function rpc(n,a){let {data,error}=await db.rpc(n,a);if(error)throw error;return data}
+function host(){return state.room.host_id===session.user.id}
+function judge(){return state.room.judge_id===session.user.id}
+function handKey(){return 'kbcz_hand_'+code+'_'+session.user.id}
+function loadHand(){try{hand=JSON.parse(localStorage.getItem(handKey()))||[]}catch{hand=[]}if(!hand.length)hand=shuffle(whites).slice(0,8);saveHand()}
+function saveHand(){localStorage.setItem(handKey(),JSON.stringify(hand))}
+async function enter(c){code=c;state=await rpc('get_room_state_v2',{p_code:c});loadHand();show(state.room.status==='lobby'?'lobby':'game');render();if(poll)clearInterval(poll);poll=setInterval(refresh,1800)}
+async function refresh(){if(!code)return;try{state=await rpc('get_room_state_v2',{p_code:code});render()}catch(e){console.error(e);toast(e.message)}}
+function render(){
+if(!state)return;
+let r=state.room,ps=state.players;
+$('roomCodeTitle').textContent=code;$('gameCode').textContent=code;$('playerCount').textContent=ps.length+' hráčů';
+$('lobbyPlayers').innerHTML=ps.map(p=>`<span class="player ${p.user_id===session.user.id?'me':''}">${esc(p.nickname)}${p.user_id===r.host_id?' ★':''}</span>`).join('');
+$('startBtn').classList.toggle('hidden',!host()||ps.length<3);$('hostSettings').classList.toggle('hidden',!host());
+$('lobbyStatus').textContent=ps.length<3?'Pro spuštění jsou potřeba alespoň 3 hráči.':'Všichni dorazili? Host může spustit hru.';
+if(r.phase==='lobby'){show('lobby');return}
+show('game');$('roundTitle').textContent=r.round_number+'\\nkolo';
+$('phaseTag').textContent={playing:'Odesílání',judging:'Výběr vítěze',results:'Výsledek',finished:'Konec'}[r.phase];
+$('judgeName').textContent='Porotce: '+(ps.find(p=>p.user_id===r.judge_id)?.nickname||'—');
+$('gamePlayers').innerHTML=[...ps].sort((a,b)=>b.score-a.score).map(p=>`<span class="player ${p.user_id===session.user.id?'me':''}">${esc(p.nickname)} · ${p.score} b.</span>`).join('');
+$('promptText').textContent=r.current_prompt||'…';
+$('actionPanel').classList.toggle('hidden',['results','finished'].includes(r.phase));$('resultPanel').classList.toggle('hidden',r.phase!=='results');$('finishedPanel').classList.toggle('hidden',r.phase!=='finished');
+if(r.phase==='playing'){
+if(judge()){$('actionTitle').textContent='Jsi porotce';$('actionHelp').textContent='Ostatní vybírají odpověď.\\nAž budou hotoví, vybereš vítěze.';$('handCards').innerHTML=`<div class="status">Odpovědí: ${r.submission_count} / ${ps.length-1}</div>`}
+else if(state.submitted){$('actionTitle').textContent='Karta odeslána';$('actionHelp').textContent='Tvoje odpověď je uložená anonymně.';$('handCards').innerHTML='<div class="status good">Hotovo.\\nČekáme na ostatní.</div>'}
+else{$('actionTitle').textContent='Vyber jednu bílou kartu';$('actionHelp').textContent='Porotce neuvidí, kdo kterou kartu poslal.';$('handCards').innerHTML=hand.map((c,i)=>`<button class="whitecard" data-i="${i}">${esc(c)}</button>`).join('');$('handCards').querySelectorAll('button').forEach(b=>b.onclick=()=>submit(+b.dataset.i))}
+}
+if(r.phase==='judging'){
+if(judge()){$('actionTitle').textContent='Vyber vítěznou odpověď';$('actionHelp').textContent='Odpovědi jsou anonymní.';$('handCards').innerHTML=state.submissions.map(s=>`<button class="whitecard" data-id="${s.id}">${esc(s.card_text)}</button>`).join('');$('handCards').querySelectorAll('button').forEach(b=>b.onclick=()=>choose(b.dataset.id))}
+else{$('actionTitle').textContent='Porotce vybírá';$('actionHelp').textContent='Všechny odpovědi jsou odeslané.';$('handCards').innerHTML='<div class="status">Čekáme na verdikt…</div>'}
+}
+if(r.phase==='results'){$('winnerResult').innerHTML=`<div class="winner">${esc(state.winner?.nickname||'Hráč')} získává bod!</div><p>Vítězná odpověď: „${esc(state.winner?.card_text||'')}“</p>`;$('nextBtn').classList.toggle('hidden',!host())}
+if(r.phase==='finished'){$('finalScores').innerHTML=[...ps].sort((a,b)=>b.score-a.score).map((p,i)=>`<div class="scoreline"><span>${i+1}. ${esc(p.nickname)}</span><b>${p.score} b.</b></div>`).join('')}
+}
+async function submit(i){try{await rpc('submit_card_v2',{p_code:code,p_card:hand[i]});hand.splice(i,1);saveHand();toast('Odpověď odeslána.');await refresh()}catch(e){toast(e.message)}}
+async function choose(id){try{await rpc('choose_winner_v2',{p_code:code,p_submission:id});await refresh()}catch(e){toast(e.message)}}
+$('createBtn').onclick=async()=>{let n=$('nickname').value.trim();if(!n)return toast('Zadej přezdívku.');try{await auth();let c=await rpc('create_game_room_v2',{p_nickname:n});await enter(c)}catch(e){toast(e.message)}};
+$('joinBtn').onclick=async()=>{let n=$('nickname').value.trim(),c=$('joinCode').value.trim().toUpperCase();if(!n||!c)return toast('Vyplň přezdívku a kód.');try{await auth();await rpc('join_game_room_v2',{p_code:c,p_nickname:n});await enter(c)}catch(e){toast(e.message)}};
+$('startBtn').onclick=async()=>{try{await rpc('start_game_v2',{p_code:code,p_prompt:shuffle(blacks)[0],p_max_rounds:+$('roundLimit').value});await refresh()}catch(e){toast(e.message)}};
+$('nextBtn').onclick=async()=>{try{await rpc('next_round_v2',{p_code:code,p_prompt:shuffle(blacks)[0]});await refresh()}catch(e){toast(e.message)}};
+$('copyCode').onclick=async()=>{try{await navigator.clipboard.writeText(code);toast('Kód zkopírován.')}catch{toast('Kód: '+code)}};
+async function leave(){if(code)try{await rpc('leave_game_room_v2',{p_code:code})}catch(e){}if(poll)clearInterval(poll);poll=null;code=null;state=null;show('home')}
+$('leaveLobby').onclick=leave;$('leaveGame').onclick=leave;$('playAgain').onclick=leave;
+(async()=>{try{await auth()}catch(e){console.error(e);toast('Zapni anonymní přihlášení v Supabase.')}})();
+</script>
+</body>
+</html>
